@@ -12,8 +12,28 @@ service cloud.firestore {
     match /bank/{wordId} {
       allow read: if request.auth != null;
       allow create: if request.auth != null && validWord() && request.resource.data.by == request.auth.uid;
-      allow update: if request.auth != null && resource.data.by == request.auth.uid && validWord() && request.resource.data.by == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.by == request.auth.uid;
+      allow update: if request.auth != null && validWord() && ((resource.data.by == request.auth.uid && request.resource.data.by == request.auth.uid) || isAdmin());
+      allow delete: if request.auth != null && (resource.data.by == request.auth.uid || isAdmin());
+    }
+
+    // Public progress summary, so learners can see and compare each other's progress.
+    match /stats/{uid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Words waiting for a Vietnamese meaning. Anyone signed in can submit one;
+    // the submitter or an admin removes it (an admin moves it to the bank).
+    match /pending/{wordId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.by == request.auth.uid
+        && request.resource.data.w is string && request.resource.data.w.size() > 0 && request.resource.data.w.size() <= 80;
+      allow delete: if request.auth != null && (resource.data.by == request.auth.uid || isAdmin());
+    }
+
+    // Admins (Firebase Auth UIDs). Keep in sync with WG_ADMINS in public/firebase-config.js.
+    function isAdmin() {
+      return request.auth != null && request.auth.uid in ['hjotdKbt3GbjikJsSUG1s38UZ513'];
     }
 
     function validWord() {

@@ -8,3 +8,5 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "889722204129",
   appId: "1:889722204129:web:2b09352ffc2eeaa987eca0"
 };
+/* Admins can fill meanings for words waiting in the queue and edit any shared word. Keep in sync with isAdmin() in firestore.rules. */
+window.WG_ADMINS = ['hjotdKbt3GbjikJsSUG1s38UZ513'];

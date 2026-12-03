@@ -75,6 +75,9 @@ textarea{width:100%;min-height:150px;resize:vertical}
 .li{display:flex;gap:10px;align-items:baseline;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:8px;padding:5px 10px}
 .li>span:first-child{min-width:0;overflow-wrap:anywhere}
 .li em{font-style:normal;color:var(--mut)}
+.pchip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 11px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.pchip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.pchip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .pill{border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700;font-family:var(--mono);white-space:nowrap}
 .p-good{background:var(--goodbg);color:var(--goodink)} .p-bad{background:var(--badbg);color:var(--badink)} .p-warn{background:var(--warnbg);color:var(--warnink)} .p-new{background:#F1EBFF;color:#6D28D9}
 .empty{color:var(--mut);padding:10px 0}
@@ -232,7 +235,7 @@ function push(){
   if(S.sessions.length>4000)S.sessions=S.sessions.slice(-4000);
   const body=JSON.parse(JSON.stringify(S));
   setSync('Saving…');
-  chain=chain.then(()=>ref.set(body)).then(()=>setSync('Progress saved to your account'),()=>setSync('Could not save online. Progress is kept on this device for now.'));
+  chain=chain.then(()=>ref.set(body)).then(()=>publishStats()).then(()=>setSync('Progress saved to your account'),()=>setSync('Could not save online. Progress is kept on this device for now.'));
 }
 async function pull(first){
   if(!ref)return;
@@ -246,7 +249,15 @@ async function pull(first){
     setSync('Progress saved to your account');
   }catch(e){setSync('Online save is unreachable right now. Progress is kept on this device.')}
 }
-let ME=null,unBank=null;
+let ME=null,unBank=null,unStats=null,unPend=null,PEOPLE={},PENDING=[],IS_ADMIN=false;
+/* Public summary of this learner's progress (stats/{uid}), read by others in Progress. */
+function publishStats(){
+  if(!ME||!window.WG||!window.WG.saveStats)return;
+  const words={};for(const k in S.words){const w=S.words[k];words[k]={t:w.t||0,c:w.c||0,f:w.f||''}}
+  return window.WG.saveStats(ME.uid,{name:ME.name,photo:ME.photo||'',upd:S.upd||Date.now(),words,
+    sessions:S.sessions.slice(-2000).map(x=>({d:x.d,dom:x.dom,ty:x.ty,n:x.n,c:x.c,dy:x.dy||0}))});
+}
+const typing=()=>{const a=document.activeElement;return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)};
 function showApp(on){$('#app').hidden=!on;$('#gate').hidden=on}
 function drawWho(){
   const el=$('#who');if(!ME){el.hidden=true;el.innerHTML='';return}
@@ -268,11 +279,20 @@ async function startAccount(u){
   await pull(true);
   if(legacy){try{localStorage.removeItem(LS)}catch(e){}}
   saveLocal();
+  IS_ADMIN=(window.WG_ADMINS||[]).includes(u.uid);
+  try{await publishStats()}catch(e){}
+  if(unStats)unStats();
+  unStats=window.WG.watchStats(x=>{PEOPLE=x;if(V==='progress'&&!typing())render()},()=>{});
+  if(unPend)unPend();
+  unPend=window.WG.watchPending(x=>{PENDING=x.sort((a,b)=>a.at-b.at);PE.sel=PE.sel||{};if(V==='finder'&&!typing()&&!F.busy)render()},()=>{});
   if(unBank)unBank();
   unBank=window.WG.watchBank(b=>{SHARED=b;addCustom();if(Object.keys(S.custom).length)shareLegacyCustom();if(!L||L.done)render();else $('#bankinfo').textContent=Object.keys(BANK).length+' words in the shared bank'},()=>setSync('The shared word bank could not be loaded. Check your connection.'));
 }
 function stopAccount(){
   if(unBank){unBank();unBank=null}
+  if(unStats){unStats();unStats=null}
+  if(unPend){unPend();unPend=null}
+  PEOPLE={};PENDING=[];IS_ADMIN=false;PV.mode='me';
   clearTimeout(pushT);ref=null;ME=null;SHARED={};S=fresh();LSK=LS;addCustom();L=null;drawWho();showApp(false);
 }
 let watching=false;
@@ -479,7 +499,7 @@ function chart(bk,series,opt){
     if(pts.length){const p=pts[pts.length-1];g+='<text x="'+Math.min(p[0],W-pr-14)+'" y="'+Math.max(p[1]-9,10)+'" text-anchor="middle" font-size="11" font-weight="700" fill="#0F766E" font-family="ui-monospace,Consolas,monospace">'+p[2][s.k]+'%</text>'}}
   return'<svg class="ch" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(opt.aria||'Chart')+'">'+g+'</svg>';
 }
-function vProgress(){
+function vProgressOne(){
   const bk=buckets(PR);bk.forEach(b=>{const t=b.ok+b.bad;b.acc=t?pct(b.ok,t):null});
   const T=totals(),unit=PR==='day'?'Last 14 days':PR==='week'?'Last 12 weeks':'Last 12 months';
   const cur=bk[bk.length-1],has=S.sessions.length>0;
@@ -497,6 +517,76 @@ function vProgress(){
     DKEYS.map(d=>{const x=domStats(d);return'<tr><td><i class="key" style="display:inline-block;background:'+DOMS[d].c+';margin-right:6px"></i>'+DOMS[d].n+'</td><td class="r num">'+x.learned+'/'+x.total+'</td><td class="r num">'+x.mast+'</td><td class="r num">'+x.t+'</td><td class="r num">'+x.c+'</td><td class="r num">'+(x.t-x.c)+'</td><td class="r num">'+(x.t?pct(x.c,x.t)+'%':'–')+'</td></tr>'}).join('')+'</tbody></table></div></section></div>'+
   '<span class="lab">Detail</span><section class="card"><h2><i class="key" style="background:var(--blue)"></i>Recent lessons</h2>'+(recent.length?'<div class="tbox"><table><thead><tr><th>Date</th><th>Domain</th><th>Exercise</th><th class="r">Right</th><th class="r">Wrong</th><th class="r">Score</th></tr></thead><tbody>'+
     recent.map(s=>{const p=pct(s.c,s.n);return'<tr><td class="num">'+esc(s.d)+(s.dy?' <span class="pill p-new">daily</span>':'')+'</td><td>'+esc((DOMS[s.dom]||{n:s.dom}).n)+'</td><td>'+esc(TYPES[s.ty]||s.ty)+'</td><td class="r num">'+s.c+'</td><td class="r num">'+(s.n-s.c)+'</td><td class="r"><span class="pill '+(p>=80?'p-good':p>=50?'p-warn':'p-bad')+'">'+p+'</span></td></tr>'}).join('')+'</tbody></table></div>':none)+'</section></div>';
+}
+
+/* ---------- progress of other learners ---------- */
+const PV={mode:'me',who:'',sel:{}};
+const PCOL=['#2563EB','#DB2777','#0D9488','#CC6D02','#7C3AED','#16A34A','#DC2626','#0EA5E9','#B45309','#475569'];
+function withS(P,f){const o=S;S=P;try{return f()}finally{S=o}}
+function peopleList(){
+  const arr=Object.keys(PEOPLE).map(u=>({uid:u,name:PEOPLE[u].name||'Learner',photo:PEOPLE[u].photo||''}));
+  if(ME&&!PEOPLE[ME.uid])arr.push({uid:ME.uid,name:ME.name,photo:ME.photo||''});
+  return arr.sort((a,b)=>ME&&a.uid===ME.uid?-1:ME&&b.uid===ME.uid?1:a.name.localeCompare(b.name));
+}
+function profile(uid){
+  if(ME&&uid===ME.uid)return S;
+  const x=PEOPLE[uid]||{};return Object.assign(fresh(),{words:x.words||{},sessions:Array.isArray(x.sessions)?x.sessions:[]});
+}
+const pname=u=>ME&&u===ME.uid?ME.name+' (you)':(PEOPLE[u]&&PEOPLE[u].name)||'Learner';
+function mchart(labels,series,opt){
+  opt=opt||{};const W=440,H=190,pl=30,pr=6,pt=10,pb=22,iw=W-pl-pr,ih=H-pt-pb,n=labels.length,bw=iw/n;
+  let mx=0;series.forEach(s=>s.vals.forEach(v=>{if(v!=null&&v>mx)mx=v}));const max=opt.max||niceMax(mx);
+  const y=v=>pt+ih-(v/max)*ih;let g='';
+  [0,max/2,max].forEach(v=>{g+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#C5CFE2" stroke-width="1"'+(v?' stroke-dasharray="3 3"':'')+'/><text x="'+(pl-5)+'" y="'+(y(v)+3.5)+'" text-anchor="end" font-size="10" fill="#5B5B6B" font-family="ui-monospace,Consolas,monospace">'+v+(opt.unit||'')+'</text>'});
+  const step=n>12?2:1;
+  labels.forEach((l,i)=>{if((n-1-i)%step===0)g+='<text x="'+(pl+bw*i+bw/2)+'" y="'+(H-7)+'" text-anchor="middle" font-size="10" fill="#5B5B6B" font-family="ui-monospace,Consolas,monospace">'+l+'</text>'});
+  series.forEach(s=>{
+    let d='',pen=false;
+    s.vals.forEach((v,i)=>{if(v==null){pen=false;return}const X=pl+bw*i+bw/2,Y=y(v);d+=(pen?'L':'M')+X.toFixed(1)+' '+Y.toFixed(1);pen=true;g+='<circle cx="'+X.toFixed(1)+'" cy="'+Y.toFixed(1)+'" r="2.6" fill="'+s.col+'"><title>'+esc(s.name)+' · '+labels[i]+': '+v+(opt.unit||'')+'</title></circle>'});
+    if(d)g+='<path d="'+d+'" fill="none" stroke="'+s.col+'" stroke-width="2" stroke-linejoin="round"/>';
+  });
+  return'<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="'+esc(opt.aria||'')+'">'+g+'</svg>';
+}
+function vCompare(uids){
+  const unit=PR==='day'?'Last 14 days':PR==='week'?'Last 12 weeks':'Last 12 months';
+  const pl=peopleList().map(x=>x.uid);
+  const rows=uids.map((u,i)=>withS(profile(u),()=>{
+    const bk=buckets(PR);bk.forEach(b=>{const t=b.ok+b.bad;b.ans=t;b.acc=t?pct(b.ok,t):null});
+    const T=totals(),sum=k=>bk.reduce((a,b)=>a+(b[k]||0),0);
+    return{u,name:pname(u),col:PCOL[Math.max(0,pl.indexOf(u))%PCOL.length],bk,T,sk:streak(),ls:S.sessions.length,pAns:sum('ans'),pOk:sum('ok'),pNw:sum('nw')};
+  }));
+  if(!rows.length)return'<div class="empty">Pick at least one learner to compare.</div>';
+  const labels=rows[0].bk.map(b=>b.label);
+  const ser=k=>rows.map(r=>({name:r.name,col:r.col,vals:r.bk.map(b=>b[k]==null?null:b[k])}));
+  const legend='<div class="legend">'+rows.map(r=>'<span><i class="key" style="background:'+r.col+'"></i>'+esc(r.name)+'</span>').join('')+'</div>';
+  const order=rows.slice().sort((a,b)=>b.T.learned-a.T.learned||b.pAns-a.pAns);
+  return'<div style="display:flex;flex-direction:column;gap:14px">'+
+  '<div class="row" style="justify-content:space-between"><span class="lab">'+unit+' · '+rows.length+' learners</span><div class="seg" role="group" aria-label="Period">'+[['day','Day'],['week','Week'],['month','Month']].map(o=>'<button data-act="range" data-v="'+o[0]+'" class="'+(PR===o[0]?'on':'')+'">'+o[1]+'</button>').join('')+'</div></div>'+
+  '<section class="card"><h2><i class="key" style="background:var(--blue)"></i>Leaderboard</h2><div class="tbox"><table><thead><tr><th>#</th><th>Learner</th><th class="r">Words learned</th><th class="r">Mastered</th><th class="r">Accuracy</th><th class="r">Lessons</th><th class="r">Streak</th><th class="r">Answers ('+unit.toLowerCase()+')</th><th class="r">New words</th></tr></thead><tbody>'+
+  order.map((r,i)=>'<tr><td class="num">'+(i+1)+'</td><td><i class="key" style="display:inline-block;background:'+r.col+';margin-right:6px"></i>'+esc(r.name)+'</td><td class="r num">'+r.T.learned+'</td><td class="r num">'+r.T.mast+'</td><td class="r num">'+(r.T.t?pct(r.T.c,r.T.t)+'%':'–')+'</td><td class="r num">'+r.ls+'</td><td class="r num">'+r.sk+'</td><td class="r num">'+r.pAns+'</td><td class="r num">'+r.pNw+'</td></tr>').join('')+'</tbody></table></div></section>'+
+  '<span class="lab">Trend</span><div class="grid2">'+
+  '<section class="card"><h2><i class="key" style="background:var(--blue)"></i>Answers</h2>'+legend+mchart(labels,ser('ans'),{aria:'Answers per period by learner'})+'</section>'+
+  '<section class="card"><h2><i class="key" style="background:var(--violet)"></i>New words learned</h2>'+legend+mchart(labels,ser('nw'),{aria:'New words per period by learner'})+'</section>'+
+  '<section class="card"><h2><i class="key" style="background:var(--teal)"></i>Accuracy</h2>'+legend+mchart(labels,ser('acc'),{max:100,unit:'%',aria:'Accuracy per period by learner'})+'</section>'+
+  '<section class="card"><h2><i class="key" style="background:var(--amber)"></i>Words learned by domain</h2><div class="tbox"><table><thead><tr><th>Learner</th>'+DKEYS.map(d=>'<th class="r">'+DOMS[d].n+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(r=>withS(profile(r.u),()=>'<tr><td><i class="key" style="display:inline-block;background:'+r.col+';margin-right:6px"></i>'+esc(r.name)+'</td>'+DKEYS.map(d=>{const x=domStats(d);return'<td class="r num">'+x.learned+'/'+x.total+'</td>'}).join('')+'</tr>')).join('')+'</tbody></table></div></section></div></div>';
+}
+function vProgress(){
+  if(!ME)return vProgressOne();
+  const ppl=peopleList();
+  if(PV.mode==='one'&&!ppl.some(x=>x.uid===PV.who))PV.who=(ppl.find(x=>x.uid!==ME.uid)||ppl[0]||{}).uid||'';
+  let bar='<section class="card"><div class="row" style="justify-content:space-between;align-items:center"><div class="seg" role="group" aria-label="Whose progress">'+
+    [['me','My progress'],['one','One learner'],['cmp','Compare'],['all','Everyone']].map(o=>'<button data-act="pmode" data-v="'+o[0]+'" class="'+(PV.mode===o[0]?'on':'')+'">'+o[1]+'</button>').join('')+'</div>'+
+    (PV.mode==='one'?'<select id="p-who" data-ch="pwho" aria-label="Learner">'+ppl.map(x=>'<option value="'+esc(x.uid)+'"'+(x.uid===PV.who?' selected':'')+'>'+esc(pname(x.uid))+'</option>').join('')+'</select>':'')+
+    '<span class="lab">'+ppl.length+' learner'+(ppl.length===1?'':'s')+'</span></div>';
+  if(PV.mode==='cmp')bar+='<div class="row" style="gap:6px">'+ppl.map((x,i)=>'<button class="pchip'+(PV.sel[x.uid]?' on':'')+'" data-act="ptog" data-k="'+esc(x.uid)+'"><i style="background:'+PCOL[i%PCOL.length]+'"></i>'+esc(pname(x.uid))+'</button>').join('')+'</div>';
+  bar+='<div class="note">Every signed-in learner can see each other\'s progress here.</div></section>';
+  let body;
+  if(PV.mode==='one'&&PV.who&&PV.who!==ME.uid)body='<span class="lab">Progress of '+esc(pname(PV.who))+'</span>'+withS(profile(PV.who),vProgressOne);
+  else if(PV.mode==='cmp')body=vCompare(ppl.filter(x=>PV.sel[x.uid]).map(x=>x.uid));
+  else if(PV.mode==='all')body=vCompare(ppl.map(x=>x.uid));
+  else body=vProgressOne();
+  return'<div style="display:flex;flex-direction:column;gap:14px">'+bar+body+'</div>';
 }
 
 /* ---------- my words ---------- */
@@ -552,17 +642,46 @@ function analyse(text){
   F.res={total:toks.length,todo:bk.filter(k=>!st(k).t),done:bk.filter(k=>st(k).t),
     neu:Object.keys(neu).sort((a,b)=>neu[b]-neu[a]||(a<b?-1:1)).slice(0,120).map(w=>({w,c:neu[w],vi:'',d:'everyday',ex:'',on:true}))};
 }
+/* Words waiting for a Vietnamese meaning (shared queue). Admins fill meanings and move them to the bank. */
+const PE={sel:{},ed:{},msg:'',err:false,busy:false};
+const pe=w=>PE.ed[w]||(PE.ed[w]={vi:'',d:'',ex:'',on:true});
+function pendRows(){return PENDING.filter(x=>!(BANK[x.w])).map(x=>{const e=pe(x.w);return{w:x.w,by:x.by,d:e.d||x.d,ex:e.ex||x.ex||'',vi:e.vi,on:e.on}})}
+function pmsg(m,err){PE.msg=m;PE.err=!!err;PE.busy=false;if(V==='finder')render()}
+async function pendFill(){
+  const rows=pendRows().filter(x=>x.on&&!x.vi.trim()).slice(0,25);if(!rows.length)return pmsg('Select words without a meaning first.',true);
+  PE.busy=true;PE.msg='';render();let n=0;
+  for(let i=0;i<rows.length;i+=5){const part=rows.slice(i,i+5),got=await Promise.all(part.map(lookupOne));
+    part.forEach((x,j)=>{const e=pe(x.w);if(got[j].vi){e.vi=got[j].vi;n++}if(got[j].ex&&!e.ex)e.ex=got[j].ex});if(V==='finder')render()}
+  pmsg(n?'Filled '+n+' meanings. Check them, then add the words.':'No meanings found right now. Type them yourself.',!n);
+}
+async function pendAdd(){
+  const rows=pendRows().filter(x=>x.on&&x.vi.trim());if(!rows.length)return pmsg('Select words that have a meaning filled in.',true);
+  PE.busy=true;render();
+  try{const list=rows.map(x=>({w:x.w,vi:x.vi.trim(),d:DOMS[x.d]?x.d:'everyday',ex:x.ex||''}));const n=await window.WG.addWords(list);
+    await window.WG.removePending(list.map(x=>x.w));list.forEach(x=>delete PE.ed[x.w]);pmsg(n+' words added to the shared bank.')}
+  catch(e){pmsg('Could not add the words. Try again.',true)}
+}
+function vPending(){
+  if(!ME)return'';const rows=pendRows();if(!rows.length&&!IS_ADMIN)return'';
+  let h='<section class="card"><h2><i class="key" style="background:var(--amber)"></i>Waiting for meanings ('+rows.length+')</h2>';
+  if(!rows.length)return h+'<div class="empty">No words are waiting. Learners can send words without a meaning from the search below.</div></section>';
+  if(!IS_ADMIN)return h+'<div class="note">These words were sent by learners and join the shared bank once the admin adds a Vietnamese meaning.</div><div class="list">'+rows.map(x=>'<div class="li"><span><b>'+esc(x.w)+'</b></span><span class="lab">'+esc(x.by||'')+'</span></div>').join('')+'</div></section>';
+  return h+'<div class="note">Words sent by learners. Fill or check the meaning, then add them to the shared bank.</div>'+
+  '<div class="row"><button class="btn pri" data-act="pfill"'+(PE.busy?' disabled':'')+'>'+(PE.busy?'Working…':'Get meanings automatically')+'</button><button class="btn" data-act="padd"'+(PE.busy?' disabled':'')+'>Add selected to the shared bank</button><button class="btn" data-act="pdel">Remove selected</button><button class="btn" data-act="pall">Select all / none</button></div>'+
+  (PE.msg?'<div class="msg'+(PE.err?' err':'')+'" role="status">'+esc(PE.msg)+'</div>':'')+
+  '<div class="list" style="max-height:26rem;overflow:auto">'+rows.map((x,i)=>'<div class="frow"><input type="checkbox" data-ch="pon" data-w="'+esc(x.w)+'" aria-label="Select '+esc(x.w)+'"'+(x.on?' checked':'')+'><span><b>'+esc(x.w)+'</b> <span class="lab">'+esc(x.by||'')+'</span></span><input type="text" data-ch="pvi" data-w="'+esc(x.w)+'" placeholder="Vietnamese meaning" aria-label="Meaning of '+esc(x.w)+'" value="'+esc(x.vi)+'"><select data-ch="pd" data-w="'+esc(x.w)+'" aria-label="Domain of '+esc(x.w)+'">'+DKEYS.map(d=>'<option value="'+d+'"'+(x.d===d?' selected':'')+'>'+DOMS[d].n+'</option>').join('')+'</select></div>').join('')+'</div></section>';
+}
 function vFinder(){
   const r=F.res;let out='';
   if(r){
     out='<span class="lab">Result: '+r.total+' words read</span><div class="grid2">'+
     '<section class="card span2"><h2><i class="key" style="background:var(--pink)"></i>New to you ('+r.neu.length+')</h2><div class="note">Not in the word bank yet. Add a Vietnamese meaning, then add the words you want to learn.'+(ME?' Added words are shared with every learner and come first in your next lessons.':'')+'</div>'+
-    (r.neu.length?'<div class="row"><button class="btn pri" data-act="ffill"'+(F.busy?' disabled':'')+'>'+(F.busy==='fill'?'Looking up…':(HAS_CLAUDE?'Get meanings from Claude':'Get meanings automatically'))+'</button><button class="btn" data-act="fadd">'+(ME?'Add selected to the shared bank':'Add selected to my words')+'</button><button class="btn" data-act="fknown">I know the selected words</button><button class="btn" data-act="fall">Select all / none</button></div>'+
+    (r.neu.length?'<div class="row"><button class="btn pri" data-act="ffill"'+(F.busy?' disabled':'')+'>'+(F.busy==='fill'?'Looking up…':(HAS_CLAUDE?'Get meanings from Claude':'Get meanings automatically'))+'</button><button class="btn" data-act="fadd">'+(ME?'Add selected to the shared bank':'Add selected to my words')+'</button>'+(ME?'<button class="btn" data-act="fpend">Send words without meaning to the admin</button>':'')+'<button class="btn" data-act="fknown">I know the selected words</button><button class="btn" data-act="fall">Select all / none</button></div>'+
     '<div class="list" style="max-height:26rem;overflow:auto">'+r.neu.map((x,i)=>'<div class="frow"><input type="checkbox" id="f-on-'+i+'" data-ch="fon" data-i="'+i+'" aria-label="Select '+esc(x.w)+'"'+(x.on?' checked':'')+'><span><b>'+esc(x.w)+'</b> <span class="num" style="color:var(--mut)">×'+x.c+'</span></span><input type="text" id="f-vi-'+i+'" data-ch="fvi" data-i="'+i+'" placeholder="Vietnamese meaning" aria-label="Meaning of '+esc(x.w)+'" value="'+esc(x.vi)+'"><select id="f-d-'+i+'" data-ch="fd" data-i="'+i+'" aria-label="Domain of '+esc(x.w)+'">'+DKEYS.map(d=>'<option value="'+d+'"'+(x.d===d?' selected':'')+'>'+DOMS[d].n+'</option>').join('')+'</select></div>').join('')+'</div>':'<div class="empty">No unknown words found in this text.</div>')+'</section>'+
     '<section class="card"><h2><i class="key" style="background:var(--amber)"></i>In the bank, not practised ('+r.todo.length+')</h2>'+(r.todo.length?'<div class="row"><button class="btn pri" data-act="fqueue">Put these first in my next lessons</button></div><div class="list">'+r.todo.map(k=>'<div class="li"><span><b>'+esc(k)+'</b> <em>'+esc(BANK[k].vi)+'</em></span>'+(S.flag[k]?'<span class="pill p-new">queued</span>':'')+'</div>').join('')+'</div>':'<div class="empty">None.</div>')+'</section>'+
     '<section class="card"><h2><i class="key" style="background:var(--teal)"></i>Already practised ('+r.done.length+')</h2>'+(r.done.length?'<div class="list">'+r.done.map(k=>'<div class="li"><span><b>'+esc(k)+'</b> <em>'+esc(BANK[k].vi)+'</em></span><span class="pill '+STAT[status(k)][1]+'">'+pct(st(k).c,st(k).t)+'%</span></div>').join('')+'</div>':'<div class="empty">None.</div>')+'</section></div>';
   }
-  return'<div style="display:flex;flex-direction:column;gap:14px"><section class="card"><h2><i class="key" style="background:var(--blue)"></i>Find new words in a text</h2><div class="note">Paste an article, email or report. Word Gym compares it with the words you already have.</div>'+
+  return'<div style="display:flex;flex-direction:column;gap:14px">'+vPending()+'<section class="card"><h2><i class="key" style="background:var(--blue)"></i>Find new words in a text</h2><div class="note">Paste an article, email or report. Word Gym compares it with the words you already have.</div>'+
   '<textarea id="f-text" data-ch="ftext" placeholder="Paste English text here" aria-label="Text to check">'+esc(F.text)+'</textarea>'+
   '<div class="row"><button class="btn pri" data-act="fscan">Find new words</button>'+(HAS_CLAUDE?'<span class="lab">or read a web page</span><input class="grow" type="url" id="f-url" data-ch="furl" placeholder="https://…" aria-label="Article link" value="'+esc(F.url)+'"><button class="btn" data-act="furl"'+(F.busy?' disabled':'')+'>'+(F.busy==='url'?'Reading…':'Read link')+'</button>':'')+'</div>'+
   (F.msg?'<div class="msg'+(F.err?' err':'')+'" role="status">'+esc(F.msg)+'</div>':'')+'</section>'+out+'</div>';
@@ -644,6 +763,15 @@ document.addEventListener('click',e=>{
   else if(a==='mcheck'){const m=L.m;m.ws.forEach(w=>{L.res[w]=m.as[w]===w});m.done=true;render()}
   else if(a==='mnext'){L.round++;if(L.round*5>=L.words.length)finish();else buildM();render();window.scrollTo(0,0)}
   else if(a==='range'){PR=v;render()}
+  else if(a==='pmode'){PV.mode=v;if(v==='cmp'&&!Object.keys(PV.sel).some(u=>PV.sel[u])){peopleList().slice(0,3).forEach(x=>PV.sel[x.uid]=1)}render()}
+  else if(a==='ptog'){if(PV.sel[k])delete PV.sel[k];else PV.sel[k]=1;render()}
+  else if(a==='fpend'){const sel=F.res.neu.filter(x=>x.on&&!x.vi.trim());if(!sel.length)return fmsg('Select words that have no meaning yet.',true);
+    F.res.neu=F.res.neu.filter(x=>!sel.includes(x));fmsg('Sending '+sel.length+' words…');
+    window.WG.addPending(sel.map(x=>({w:x.w,d:x.d,ex:x.ex||''}))).then(n=>fmsg(n+' words sent. They join the shared bank once a meaning is added.'),()=>fmsg('Could not send the words. Try again.',true))}
+  else if(a==='pfill')pendFill();
+  else if(a==='padd')pendAdd();
+  else if(a==='pdel'){const ws=pendRows().filter(x=>x.on).map(x=>x.w);if(!ws.length)return pmsg('Select some words first.',true);window.WG.removePending(ws).then(n=>pmsg(n+' words removed from the queue.'),()=>pmsg('Could not remove the words.',true))}
+  else if(a==='pall'){const r=pendRows(),on=!r.every(x=>x.on);r.forEach(x=>pe(x.w).on=on);render()}
   else if(a==='wsort'){if(WT.sort===v)WT.dir=-WT.dir;else{WT.sort=v;WT.dir=v==='w'?1:-1}drawWords()}
   else if(a==='fscan'){if(F.text.trim().length<3)return fmsg('Paste some English text first.',true);analyse(F.text);fmsg('')}
   else if(a==='furl')readLink();
@@ -669,6 +797,10 @@ function onField(e){
   else if(c==='fon')F.res.neu[i].on=el.checked;
   else if(c==='fvi')F.res.neu[i].vi=el.value;
   else if(c==='fd')F.res.neu[i].d=el.value;
+  else if(c==='pwho'){PV.who=el.value;render()}
+  else if(c==='pon')pe(el.dataset.w).on=el.checked;
+  else if(c==='pvi')pe(el.dataset.w).vi=el.value;
+  else if(c==='pd')pe(el.dataset.w).d=el.value;
 }
 document.addEventListener('input',onField);
 document.addEventListener('change',e=>{if(e.target.tagName==='SELECT')onField(e)});

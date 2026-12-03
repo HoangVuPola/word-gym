@@ -5,6 +5,8 @@
 - **Đăng nhập bằng Google** (Firebase Authentication).
 - **Tiến độ riêng cho từng tài khoản**, lưu ở Cloud Firestore (`users/{uid}`), đồng bộ mọi thiết bị.
 - **Kho từ dùng chung**: 515 từ gốc (`public/words.js`, `public/career-words.js`) cộng với các từ mà mọi người thêm qua tab *Find new words* (`bank/{từ}` trên Firestore). Ai đăng nhập cũng đọc và thêm được; chỉ người thêm mới sửa/xóa được từ của mình (xem `firestore.rules`).
+- **Progress**: xem tiến độ của mình, của một người khác, so sánh nhiều người hoặc tất cả (bảng xếp hạng + biểu đồ). Mỗi người có bản tóm tắt công khai ở `stats/{uid}`.
+- **Hàng chờ gán nghĩa**: người học gửi từ chưa có nghĩa vào `pending/`; admin (UID trong `WG_ADMINS` và `isAdmin()` của `firestore.rules`) điền nghĩa tự động rồi thêm vào kho chung.
 - Ngoài Claude, nút *Get meanings automatically* tự điền nghĩa tiếng Việt bằng dịch máy miễn phí (MyMemory) và câu ví dụ từ dictionaryapi.dev.
 
 Đặc tả gốc của ứng dụng: [docs/SPEC.md](docs/SPEC.md).

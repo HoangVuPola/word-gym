@@ -2,7 +2,7 @@
    Built into cloud.bundle.js with `npm run build`. index.html talks to it only through window.WG. */
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, collection, onSnapshot, serverTimestamp } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, collection, onSnapshot, serverTimestamp, deleteDoc } from 'firebase/firestore';
 
 const cfg = window.FIREBASE_CONFIG;
 const WG = (window.WG = { ready: false, configured: !!(cfg && cfg.apiKey && cfg.projectId) });
@@ -39,6 +39,26 @@ if (WG.configured) {
         snap.forEach((d) => { const x = d.data(); if (x && x.w && x.vi) out[String(x.w).toLowerCase()] = { w: String(x.w).toLowerCase(), vi: x.vi, ex: x.ex || '', d: x.d, by: x.byName || '', uid: x.by || '' }; });
         cb(out);
       }, onErr);
+    },
+    /* Public progress summary at stats/{uid}: readable by every signed-in learner (Progress > people / compare). */
+    saveStats(uid, data) { return setDoc(doc(db, 'stats', uid), data); },
+    watchStats(cb, onErr) {
+      return onSnapshot(collection(db, 'stats'), (snap) => { const out = {}; snap.forEach((d) => { out[d.id] = d.data(); }); cb(out); }, onErr);
+    },
+    /* Words waiting for a Vietnamese meaning: pending/{word}. Anyone signed in can submit; an admin fills the meaning and moves it to the bank. */
+    watchPending(cb, onErr) {
+      return onSnapshot(collection(db, 'pending'), (snap) => { const out = []; snap.forEach((d) => { const x = d.data(); if (x && x.w) out.push({ id: d.id, w: String(x.w).toLowerCase(), d: x.d || 'everyday', ex: x.ex || '', by: x.byName || '', at: x.at && x.at.toMillis ? x.at.toMillis() : 0 }); }); cb(out); }, onErr);
+    },
+    async addPending(list) {
+      const u = auth.currentUser; if (!u) throw new Error('not signed in');
+      const res = await Promise.allSettled(list.map((x) => setDoc(doc(db, 'pending', keyId(x.w)), {
+        w: String(x.w).trim().toLowerCase(), d: x.d || 'everyday', ex: String(x.ex || '').slice(0, 300), by: u.uid, byName: (u.displayName || '').slice(0, 80), at: serverTimestamp(),
+      })));
+      return res.filter((r) => r.status === 'fulfilled').length;
+    },
+    async removePending(words) {
+      const res = await Promise.allSettled(words.map((w) => deleteDoc(doc(db, 'pending', keyId(w)))));
+      return res.filter((r) => r.status === 'fulfilled').length;
     },
     async addWords(list) {
       const u = auth.currentUser; if (!u) throw new Error('not signed in');
