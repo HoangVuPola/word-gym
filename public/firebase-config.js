@@ -1,4 +1,10 @@
-/* Firebase web config for Word Gym. These values are public by design (security comes from firestore.rules).
-   Paste the object from Firebase console > Project settings > Your apps > Web app > SDK setup and configuration > Config.
-   While it is null the app runs in local mode: no sign-in, progress stays in this browser. */
-window.FIREBASE_CONFIG = null;
+/* Firebase web config for Word Gym (project word-gym-f5b0e). These values are public by design;
+   access is controlled by firestore.rules and the authorized domains in Firebase Authentication. */
+window.FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBRPXxpVNdOmIUmUOUAdJmarOwJL7q5J30",
+  authDomain: "word-gym-f5b0e.firebaseapp.com",
+  projectId: "word-gym-f5b0e",
+  storageBucket: "word-gym-f5b0e.firebasestorage.app",
+  messagingSenderId: "889722204129",
+  appId: "1:889722204129:web:2b09352ffc2eeaa987eca0"
+};
