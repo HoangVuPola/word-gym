@@ -1,0 +1,17 @@
+{
+  "name": "word-gym",
+  "version": "1.0.0",
+  "description": "Word Gym: English vocabulary trainer for Vietnamese learners",
+  "scripts": {
+    "build": "esbuild src/cloud.js --bundle --minify --format=esm --target=es2020 --outfile=public/cloud.bundle.js",
+    "serve": "python3 -m http.server 8000 -d public"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "firebase": "^13.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "private": true
+}

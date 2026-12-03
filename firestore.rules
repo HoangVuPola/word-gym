@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Personal progress: only the owner can read or write their own document.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Shared English word bank: every signed-in user reads it and can add words.
+    // A word can only be edited or removed by the person who added it.
+    match /bank/{wordId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && validWord() && request.resource.data.by == request.auth.uid;
+      allow update: if request.auth != null && resource.data.by == request.auth.uid && validWord() && request.resource.data.by == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.by == request.auth.uid;
+    }
+
+    function validWord() {
+      let d = request.resource.data;
+      return d.w is string && d.w.size() > 0 && d.w.size() <= 80
+        && d.vi is string && d.vi.size() > 0 && d.vi.size() <= 120
+        && d.ex is string && d.ex.size() <= 300
+        && d.d in ['manufacturing', 'finance', 'technology', 'everyday'];
+    }
+  }
+}
