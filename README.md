@@ -45,17 +45,9 @@ Khi `firebase-config.js` còn `null`, ứng dụng chạy ở chế độ cục 
    window.FIREBASE_CONFIG = { apiKey: "...", authDomain: "...", projectId: "...", storageBucket: "...", messagingSenderId: "...", appId: "..." };
    ```
 
-### 2. Đưa trang lên Vercel (miễn phí)
-1. Vào https://vercel.com, đăng nhập bằng GitHub → **Add New → Project** → chọn repo `word-gym` → **Deploy** (Vercel tự chạy `npm run build` và phục vụ thư mục `public`).
-2. Trong project: **Settings → Domains → Add** `wordgym.nhoangvu.com`. Vercel sẽ hiện bản ghi DNS cần tạo.
+### 2. Đưa trang lên Cloudflare (miễn phí, cùng nơi quản lý DNS của nhoangvu.com)
+1. Cloudflare dashboard → **Workers & Pages → Create → Import a repository** → chọn `HoangVuPola/word-gym`.
+2. Build command để trống (file `public/cloud.bundle.js` đã được build sẵn), deploy command `npx wrangler deploy`. Cấu hình nằm ở `wrangler.jsonc` (phục vụ thư mục `public`).
+3. Trong Worker `word-gym`: **Settings → Domains & Routes → Add → Custom domain** `wordgym.nhoangvu.com`. Vì `nhoangvu.com` đã ở Cloudflare nên bản ghi DNS và HTTPS được tạo tự động.
 
-### 3. Trỏ tên miền phụ
-Ở nơi quản lý DNS của `nhoangvu.com`, thêm bản ghi:
-
-| Loại | Tên (Host) | Giá trị |
-|---|---|---|
-| CNAME | `wordgym` | `cname.vercel-dns.com` (hoặc giá trị Vercel hiển thị) |
-
-Nếu DNS ở Cloudflare, để đám mây **xám (DNS only)**. Sau vài phút, Vercel cấp HTTPS và trang chạy tại https://wordgym.nhoangvu.com.
-
-Mỗi lần đẩy code lên nhánh `main`, Vercel tự triển khai lại.
+Mỗi lần đẩy code lên nhánh `main`, Cloudflare tự triển khai lại.

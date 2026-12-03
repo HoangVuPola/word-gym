@@ -1,0 +1,6 @@
+{
+  // Cloudflare Workers static-assets deployment for Word Gym (served at wordgym.nhoangvu.com).
+  "name": "word-gym",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./public", "not_found_handling": "single-page-application" }
+}
